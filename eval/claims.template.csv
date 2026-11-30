@@ -1,0 +1,5 @@
+id,claim,label,notes
+1,"REPLACE ME: a real claim that was circulating, copied exactly as it appeared",Supported,"label = what public evidence shows: Supported | Partially Supported | Contradicted | Insufficient Evidence"
+2,"REPLACE ME: a claim with the right story but a wrong number or date",Partially Supported,"keep the source link here so you can defend the label"
+3,"REPLACE ME: a claim a fact-checker or several outlets have debunked",Contradicted,
+4,"REPLACE ME: a very local or brand-new claim with no coverage",Insufficient Evidence,

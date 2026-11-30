@@ -1,0 +1,8 @@
+.env
+node_modules
+*.db
+*.sqlite
+*.bak
+eval/.cache
+test/*.csv
+test/*.txt
