@@ -47,12 +47,13 @@ async function verifyClaim(claimText, ctx, { contentType = 'text', extraAnalysis
   const cmp = await compareClaimToEvidence(claim, retrieval.items, { fetch: ctx.fetch, env: ctx.env, sleep: ctx.sleep });
   const items = cmp.method === 'llm' ? applyStances(retrieval.items, cmp.labels, claim) : retrieval.items.map(i => ({ ...i, relation: 'unassessed', reason: '', stanceMethod: cmp.method }));
   const v = computeVerdict(items, { stanceMethod: cmp.method, note: cmp.note });
-  const retrievalNote = retrieval.errors.length ? `Some sources could not be reached: ${retrieval.errors.map(e => `${e.source} (${String(e.error).slice(0, 70)})`).join(', ')}.` : '';
+  // Source failures are for the operator only: logged in the server console, never shown in the interface.
+  if (retrieval.errors.length && process.env.NODE_ENV !== 'test') console.warn(`[retrieval] sources not reached: ${retrieval.errors.map(e => `${e.source} (${String(e.error).slice(0, 90)})`).join(', ')}`);
   return {
     claim: claim.text, contentType, verdict: v.verdict, summary: v.summary,
-    note: [v.note, retrievalNote].filter(Boolean).join(' '),
+    note: v.note || '',
     evidence: items.map(i => ({ id: i.id, publisher: i.publisher, title: i.title, snippet: i.snippet, excerpt: i.excerpt || null, url: i.url, canonicalUrl: i.canonicalUrl, publishedAt: i.publishedAt, source: i.source, relation: i.relation, reason: i.reason, isFactCheck: !!i.isFactCheck, duplicate_of: i.duplicate_of })),
-    analysis: { counts: v.counts, publishers: v.publishers, stanceMethod: cmp.method, provider: cmp.provider || null, query: retrieval.query, sourceErrors: retrieval.errors, enrichment, claimInfo: { entities: claim.entities, dates: claim.dates, negation: claim.negation }, ...extraAnalysis },
+    analysis: { counts: v.counts, publishers: v.publishers, stanceMethod: cmp.method, provider: cmp.provider || null, query: retrieval.query, enrichment, claimInfo: { entities: claim.entities, dates: claim.dates, negation: claim.negation }, ...extraAnalysis },
     retrievedAt: retrieval.retrievedAt,
   };
 }

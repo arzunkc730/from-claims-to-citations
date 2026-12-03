@@ -121,6 +121,24 @@ async function getText(fetchFn, url, { timeoutMs = 8000, headers = {} } = {}) {
   } finally { clearTimeout(timer); }
 }
 
+/** Bing News RSS: a second keyless news feed. Its links carry the real article address in the url= parameter. */
+function parseBingNewsRss(xml) {
+  const items = [];
+  for (const m of String(xml).matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+    const b = m[1];
+    const title = stripTags(tag(b, 'title'));
+    let link = stripTags(tag(b, 'link'));
+    try { const u = new URL(link).searchParams.get('url'); if (u) link = u; } catch { /* keep the raw link */ }
+    const publisher = stripTags(tag(b, 'News:Source')) || (() => { try { return new URL(link).hostname.replace(/^www\./, ''); } catch { return 'Bing News'; } })();
+    const pub = tag(b, 'pubDate'); const d = pub ? new Date(pub) : null;
+    if (title && link) items.push({ source: 'bing_news', publisher: publisher.trim(), title, snippet: stripTags(tag(b, 'description')).replace(/\s+/g, ' ').trim().slice(0, 400), url: link, publishedAt: d && !isNaN(d) ? d.toISOString() : null });
+  }
+  return items;
+}
+async function fromBingNews(q, fetchFn) {
+  return parseBingNewsRss(await getText(fetchFn, `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&setlang=en-US`)).slice(0, 10);
+}
+
 async function fromGoogleNews(q, fetchFn) {
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
   return parseGoogleNewsRss(await getText(fetchFn, url)).slice(0, 10);
@@ -148,12 +166,14 @@ async function fromGdelt(q, fetchFn, { sleep = ms => new Promise(r => setTimeout
   const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(gdeltQuery(q) + ' sourcelang:english')}&mode=artlist&format=json&maxrecords=10&sort=datedesc`;
   try {
     const text = await getText(fetchFn, url, { timeoutMs: 20000 });
-    if (!/^\s*[{\[]/.test(text)) { if (live && /limit|one every/i.test(text)) gdelt.pausedUntil = now() + 60000; throw new Error('GDELT answered: ' + text.replace(/\s+/g, ' ').slice(0, 90)); }
+    if (!/^\s*[{\[]/.test(text)) { throw new Error('GDELT answered: ' + text.replace(/\s+/g, ' ').slice(0, 90)); }
     const items = parseGdelt(JSON.parse(text)).slice(0, 10);
     if (live) gdelt.cache.set(q, { t: now(), items });
     return items;
   } catch (e) {
-    if (live && /429/.test(e.message)) { gdelt.pausedUntil = now() + 60000; throw new Error('HTTP 429, GDELT rate limit (paused for 60 s)'); }
+    // GDELT is an optional extra source. In the live app any failure (rate limit, timeout, abort) is silent:
+    // pause it for a few minutes and carry on with the other sources instead of showing a warning.
+    if (live) { gdelt.pausedUntil = now() + (/429/.test(e.message) ? 60000 : 5 * 60000); return []; }
     throw e;
   }
 }
@@ -211,7 +231,7 @@ async function guarded(name, q, fn, fetchFn) {
 async function retrieveEvidence(claim, { fetch: fetchFn = globalThis.fetch } = {}) {
   const q = buildQuery(claim);
   const text = claim.text;
-  const jobs = [['google_news', () => fromGoogleNews(q, fetchFn)], ['wikipedia', () => fromWikipedia(q, fetchFn)]];
+  const jobs = [['google_news', () => fromGoogleNews(q, fetchFn)], ['bing_news', () => fromBingNews(q, fetchFn)], ['wikipedia', () => fromWikipedia(q, fetchFn)]];
   if (process.env.GDELT !== '0') jobs.splice(1, 0, ['gdelt', () => fromGdelt(q, fetchFn)]); // set GDELT=0 in .env to skip it
   if (NATURAL_EVENT_WORDS.test(text)) jobs.push(['nasa_eonet', () => fromEonet(q, fetchFn, claim)]);
   if (QUAKE_WORDS.test(text)) jobs.push(['usgs', () => fromUsgs(q, fetchFn, claim)]);
@@ -225,4 +245,4 @@ async function retrieveEvidence(claim, { fetch: fetchFn = globalThis.fetch } = {
   return { query: q, items, errors, retrievedAt: new Date().toISOString() };
 }
 
-module.exports = { gdeltQuery, parseGdelt, canonicalUrl, jaccard, keywordSet, dedupe, parseGoogleNewsRss, buildQuery, retrieveEvidence, decodeEntities, stripTags, FACT_CHECK_PUBLISHERS };
+module.exports = { parseBingNewsRss, gdeltQuery, parseGdelt, canonicalUrl, jaccard, keywordSet, dedupe, parseGoogleNewsRss, buildQuery, retrieveEvidence, decodeEntities, stripTags, FACT_CHECK_PUBLISHERS };
